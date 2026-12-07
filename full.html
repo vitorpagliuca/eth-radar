@@ -95,6 +95,29 @@ table.walls{margin-top:6px}table.walls td{padding:2px 6px;font-size:12px}table.w
 .sndtest{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
 .sndtest button{padding:3px 7px;font-size:11.5px}
 .ver{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#1e293b;color:#93c5fd;font-size:11px}
+.hunt{border:1px solid #3b4a6b}
+.hunt-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hm{border-radius:10px;padding:10px 12px;background:var(--panel2);border:1px solid #243049}
+.hm.HUNTING.up{border:2px solid #4ade80;background:linear-gradient(135deg,#14532d,#0f2a1b);box-shadow:0 0 20px rgba(34,197,94,.35)}
+.hm.HUNTING.down{border:2px solid #f87171;background:linear-gradient(135deg,#7f1d1d,#2a1111);box-shadow:0 0 20px rgba(239,68,68,.35)}
+.hm .st{font-weight:900;font-size:13px;letter-spacing:.6px}.hm .tg{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.hm .ln{font-size:12.5px;color:#cbd5e1;margin-top:3px;font-variant-numeric:tabular-nums}
+.hm .ch{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.hm .ch b{font-size:15px}
+.hm .vt{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.hm .vt span{font-size:11.5px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.07);color:#94a3b8}.hm .vt span.y{background:#14532d;color:#bbf7d0}.hm.down .vt span.y{background:#7f1d1d;color:#fecaca}
+.hm button{margin-top:6px;font-size:12px;padding:4px 9px}
+.mytrade{margin-top:12px;border-top:1px solid #243049;padding-top:10px}
+.mytrade h3{font-size:12px;margin:0 0 6px;color:#cbd5e1;text-transform:uppercase;letter-spacing:.6px}
+.mt-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.mt-row label{display:flex;flex-direction:column;font-size:11.5px;color:var(--muted);gap:2px}
+.mt-row input{width:110px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px 7px;font:inherit;font-size:14px}
+.mt-row button.on{background:#a16207;border-color:#facc15;color:#fff}
+.mt-body{margin-top:10px;font-size:13px}
+.mt-prog{position:relative;height:16px;border-radius:8px;background:#1f2937;margin:8px 0 4px;overflow:hidden}
+.mt-prog i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#16a34a,#4ade80)}.mt-prog.neg i{background:linear-gradient(90deg,#b91c1c,#f87171)}
+.mt-prog b{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:#fff}
+.mt-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.mt-nums div{background:var(--panel2);border-radius:8px;padding:6px 8px}.mt-nums .t{font-size:11px;color:var(--muted)}.mt-nums .v{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.hunt-grid{grid-template-columns:1fr}.mt-row input{width:96px}}
 body.only-maps{padding:0 2px 4px;max-width:none}
 body.only-maps>*:not(.keep):not(script){display:none!important}
 body.only-maps .keep{margin-top:0}
@@ -343,6 +366,23 @@ button:hover{background:#273449}
 <section class="card">
   <h2>Market positioning</h2>
   <div class="stats" id="stats"><div class="muted">Loading…</div></div>
+</section>
+
+<section class="card keep hunt">
+  <div class="hhead"><h2>Liquidity hunt · nearest leveraged liquidity</h2><span class="d">alarm when price is close and the flow is pushing toward it · chances from 15-min volatility</span></div>
+  <div class="hunt-grid" id="huntGrid"><span class="muted">Waiting for the liquidation map…</span></div>
+  <div class="mytrade">
+    <h3>My trade · target alarm</h3>
+    <div class="mt-row">
+      <label>Entry <input id="mtEntry" type="number" step="0.01" inputmode="decimal"></label>
+      <label>Target <input id="mtTarget" type="number" step="0.01" inputmode="decimal"></label>
+      <label>Stop (optional) <input id="mtStop" type="number" step="0.01" inputmode="decimal"></label>
+      <button id="mtNow">entry = price now</button>
+      <button id="mtPick">🎯 pick target on the map</button>
+      <button id="mtClear">clear</button>
+    </div>
+    <div id="mtBody" class="mt-body"></div>
+  </div>
 </section>
 
 <section class="hists keep">
@@ -1179,6 +1219,15 @@ function drawView(V, v) {
     ctx.fillStyle = '#aab4c6'; ctx.fillText(fmtPx(x, 0), px, bot + 15);
     ctx.fillStyle = '#64748b'; ctx.fillText(fmtPct((x / v.p - 1) * 100), px, bot + 28);
   }
+  // my trade on the map: entry (white dotted), target (gold), stop (red)
+  if (S.my && S.my.entry > 0 && S.my.target > 0) {
+    for (const [px, col, lbl, dash] of [[S.my.entry, '#e5e7eb', 'entry', [2, 3]], [S.my.target, '#facc15', '🎯 ' + fmtPx(S.my.target, 0), []], [S.my.stop, '#f87171', 'stop', [4, 3]]]) {
+      if (!(px > 0)) continue;
+      const x = XP(px); if (x < padL || x > W - padR) continue;
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, top); ctx.lineTo(Math.round(x) + 0.5, bot); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = col; ctx.font = 'bold 10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(lbl, Math.min(W - 30, Math.max(30, x)), bot - 4);
+    }
+  }
   ctx.fillStyle = '#f1f5f9'; ctx.font = 'bold 10.5px system-ui,sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('now ' + fmtPx(v.p, 2), Math.min(W - 50, Math.max(50, xNow)), top - 22);
   ctx.textAlign = 'left'; ctx.fillStyle = '#fca5a5'; ctx.font = '10.5px system-ui,sans-serif';
@@ -1511,7 +1560,19 @@ Object.assign(ALERT_KINDS, {
   sigShort: { icon: '▼', cls: 'down', side: 'HIGH-CONFIDENCE SHORT', buzz: .1, loud: 1.1, blips: [[0, 470, 400, .09, 0], [.13, 470, 400, .09, 0], [.26, 470, 350, .2, 0]] }
 });
 // Only these make sound / vibrate unless "sound on every alert" is ticked.
-const SOUND_KINDS = new Set(['cascadeDown', 'cascadeUp', 'halfDown', 'halfUp', 'fullDown', 'fullUp', 'sigLong', 'sigShort', 'test']);
+// Liquidity hunt & my-trade alarms: "sonar" pings (rising = up, falling = down); capture = three bright steps.
+Object.assign(ALERT_KINDS, {
+  huntUp:      { icon: '🎯', cls: 'up',   side: 'HUNTING SHORTS LIQUIDITY ▲', buzz: .08, loud: 1.1, blips: [[0, 420, 420, .1, 0], [.22, 500, 500, .1, 0], [.44, 500, 540, .28, 1]] },
+  huntDown:    { icon: '🎯', cls: 'down', side: 'HUNTING LONGS LIQUIDITY ▼',  buzz: .08, loud: 1.1, blips: [[0, 500, 500, .1, 0], [.22, 420, 420, .1, 0], [.44, 420, 380, .28, 1]] },
+  capUp:       { icon: '✔', cls: 'up',   side: 'SHORTS LIQUIDITY CAPTURED ▲', buzz: .1, loud: 1.15, blips: [[0, 440, 440, .07, 0], [.09, 500, 500, .07, 0], [.18, 560, 560, .35, 1]] },
+  capDown:     { icon: '✔', cls: 'down', side: 'LONGS LIQUIDITY CAPTURED ▼',  buzz: .1, loud: 1.15, blips: [[0, 560, 560, .07, 0], [.09, 500, 500, .07, 0], [.18, 440, 440, .35, 1]] },
+  tradeHalf:   { icon: '◐', cls: 'up',   side: 'MY TRADE · 50% TO TARGET',    buzz: 0, loud: .9, blips: [[0, 470, 470, .18, 0]] },
+  tradeNear:   { icon: '◕', cls: 'up',   side: 'MY TRADE · 80% TO TARGET',    buzz: 0, loud: 1, blips: [[0, 470, 470, .12, 0], [.18, 520, 520, .2, 0]] },
+  tradeTarget: { icon: '🏁', cls: 'up',   side: 'MY TRADE · TARGET HIT',       buzz: .1, loud: 1.2, blips: [[0, 440, 440, .07, 0], [.09, 500, 500, .07, 0], [.18, 560, 560, .07, 0], [.3, 560, 560, .4, 1]] },
+  tradeStop:   { icon: '⛔', cls: 'down', side: 'MY TRADE · STOP HIT',         buzz: .3, loud: 1.1, blips: [[0, 320, 270, .22, 0], [.3, 300, 250, .35, 1]] }
+});
+const HUNT_KINDS = new Set(['huntUp', 'huntDown', 'capUp', 'capDown', 'tradeHalf', 'tradeNear', 'tradeTarget', 'tradeStop']);
+const SOUND_KINDS = new Set(['cascadeDown', 'cascadeUp', 'halfDown', 'halfUp', 'fullDown', 'fullUp', 'sigLong', 'sigShort', 'test', ...HUNT_KINDS]);
 function soundAllowed(kind) { return cfg.soundAll || SOUND_KINDS.has(kind); }
 function alertKind(k) {
   if (k.startsWith('LIQUIDITY GRAB BELOW')) return 'grabDown';
@@ -1870,6 +1931,7 @@ function render() {
     step('dbar', renderDbar);
     step('inspector', renderInspector);
     step('liveread', renderLiveRead);
+    step('hunt', renderHunt);
   }
   step('scan', renderScan);
   step('options', () => { S.optView = computeOpt(); drawOptions(S.optView); renderOptSummary(S.optView); });
@@ -2906,6 +2968,139 @@ function renderDbar() {
     `<span class="dk">close in <b>${Math.floor(rem / 60000)}:${String(Math.floor(rem % 60000 / 1000)).padStart(2, '0')}</b></span>`;
 }
 
+/* ================= Liquidity hunt: nearest leveraged liquidity on each side ================= */
+// Magnet = first group of $5 bands (up to 4 wide) within 1.5% of price whose estimated liquidations are worth
+// ≥ 25% of the biggest band on that side (min $100K). HUNTING = within 1.2 ATR, ≥ 3 of 4 flow checks pointing at it,
+// and ≥ 55% chance to touch it within 30 min. Capture = price trades through its near edge.
+function findMagnet(v, dir, p) {
+  const arr = dir > 0 ? v.shortV : v.longV, maxSteps = Math.ceil(p * 0.015 / STEP);
+  let peak = 0;
+  for (let d = 1; d <= maxSteps; d++) { const i = v.ip + dir * d; if (i < 0 || i >= v.n) break; peak = Math.max(peak, arr[i]); }
+  const minUsd = Math.max(100e3, peak * 0.25);
+  for (let d = 1; d <= maxSteps; d++) {
+    const i = v.ip + dir * d; if (i < 0 || i >= v.n) break;
+    if (arr[i] < minUsd) continue;
+    let j = i, usd = 0; const lev = [0, 0, 0, 0, 0];
+    while (j >= 0 && j < v.n && Math.abs(j - i) < 4 && (j === i || arr[j] >= minUsd * 0.4)) { usd += arr[j]; for (let l = 0; l < 5; l++) lev[l] += v.lev[j * 5 + l]; j += dir; }
+    const last = j - dir, lo = (v.b0 + Math.min(i, last)) * STEP, hi = (v.b0 + Math.max(i, last) + 1) * STEP;
+    return { dir, lo, hi, edge: dir > 0 ? lo : hi, usd, lev };
+  }
+  return null;
+}
+function levMix(lev) {
+  const tot = lev.reduce((a, b) => a + b, 0) || 1;
+  return lev.map((u, l) => [LEVS[l], u / tot]).filter(x => x[1] >= 0.1).sort((a, b) => b[1] - a[1]).map(([L, f]) => `${L}x ${Math.round(f * 100)}%`).join(' · ');
+}
+function flowVotes(dir) {
+  const p = S.price, p2 = priceAgo(120000) || p, f1 = flowWindow(60000), f5 = flowWindow(300000), W = S.walls;
+  const imb = W && W.imb1.a > 0 ? W.imb1.b / W.imb1.a : 1;
+  return [['price last 2 min', Math.sign(p - p2) === dir], ['aggressive flow 1 min', f1.delta !== 0 && Math.sign(f1.delta) === dir],
+    ['aggressive flow 5 min', f5.delta !== 0 && Math.sign(f5.delta) === dir], ['order book ±1%', dir > 0 ? imb > 1.1 : imb < 1 / 1.1]];
+}
+function touchFn() {
+  const p = S.price, s15 = (S.mc && S.mc.s15) || (S.sigma ? S.sigma / Math.sqrt(96) : 0.003);
+  return (px, mins) => Math.min(1, 2 * (1 - normCdf(Math.abs(Math.log(px / p)) / (s15 * Math.sqrt(mins / 15)))));
+}
+function computeHunt() {
+  const v = S.views.D, p = S.price; if (!v || !p) return null;
+  const atr = (S.mc && S.mc.atr) || p * 0.003, pT = touchFn();
+  return [1, -1].map(dir => {
+    const m = findMagnet(v, dir, p); if (!m) return null;
+    m.dist = (m.edge / p - 1) * 100; m.distATR = Math.abs(m.edge - p) / atr;
+    m.p15 = pT(m.edge, 15); m.p30 = pT(m.edge, 30); m.p60 = pT(m.edge, 60);
+    m.votes = flowVotes(dir); m.aligned = m.votes.filter(x => x[1]).length;
+    m.state = m.distATR <= 1.2 && m.aligned >= 3 && m.p30 >= 0.55 ? 'HUNTING' : m.distATR <= 2.5 ? 'WATCH' : 'FAR';
+    return m;
+  });
+}
+S.huntWatch = [null, null]; S.huntAlerted = {};
+function renderHunt() {
+  const H = computeHunt(); if (!H) return;
+  S.huntNow = H;
+  const p = S.price, now = Date.now();
+  // capture of a magnet we were watching/hunting in the last 30 min
+  [1, -1].forEach((dir, k) => {
+    const w = S.huntWatch[k];
+    if (w && now - w.t < 30 * 60000 && (dir > 0 ? p >= w.edge : p <= w.edge)) {
+      fireAlert(dir > 0 ? 'capUp' : 'capDown', `$${fmtPx(w.lo, 0)}–${fmtPx(w.hi, 0)} reached`, `${fmtUsd(w.usd)} of estimated ${dir > 0 ? 'shorts' : 'longs'} (${w.mix}) taken at $${fmtPx(p)}`, { glow: false, cooldown: 60000 });
+      S.huntWatch[k] = null;
+    }
+  });
+  H.forEach((m, k) => {
+    if (!m) return;
+    if (m.state !== 'FAR') S.huntWatch[k] = { edge: m.edge, lo: m.lo, hi: m.hi, usd: m.usd, mix: levMix(m.lev), t: now };
+    const key = m.dir + ':' + m.lo;
+    if (m.state === 'HUNTING' && now - (S.huntAlerted[key] || 0) > 10 * 60000) {
+      S.huntAlerted[key] = now;
+      fireAlert(m.dir > 0 ? 'huntUp' : 'huntDown', `toward $${fmtPx(m.lo, 0)}–${fmtPx(m.hi, 0)}`,
+        `${fmtUsd(m.usd)} of ${m.dir > 0 ? 'shorts' : 'longs'} (${levMix(m.lev)}) · ${fmtPct(m.dist)} away · touch in 30 min ≈ ${fmtProb(m.p30)} · flow ${m.aligned}/4 toward it`, { glow: false, cooldown: 60000 });
+    }
+  });
+  const card = m => {
+    if (!m) return '<div class="hm"><span class="muted">No meaningful liquidity within 1.5% on this side.</span></div>';
+    const up = m.dir > 0, lbl = m.state === 'HUNTING' ? (up ? '🎯 HUNTING SHORTS ▲' : '🎯 HUNTING LONGS ▼') : m.state === 'WATCH' ? (up ? 'watch · shorts above' : 'watch · longs below') : (up ? 'shorts above' : 'longs below');
+    return `<div class="hm ${m.state} ${up ? 'up' : 'down'}"><div class="st ${up ? 'pos' : 'neg'}">${lbl}</div>` +
+      `<div class="tg">$${fmtPx(m.lo, 0)}–${fmtPx(m.hi, 0)} <span class="muted" style="font-size:13px">${fmtPct(m.dist)} · ${m.distATR.toFixed(1)} ATR</span></div>` +
+      `<div class="ln">${fmtUsd(m.usd)} estimated · ${levMix(m.lev)}</div>` +
+      `<div class="ch">touch in 15 min <b>${fmtProb(m.p15)}</b> · 30 min <b>${fmtProb(m.p30)}</b> · 1 h <b>${fmtProb(m.p60)}</b></div>` +
+      `<div class="vt">${m.votes.map(([n, ok]) => `<span class="${ok ? 'y' : ''}">${ok ? '✓' : '·'} ${n}</span>`).join('')}</div>` +
+      `<button data-usetarget="${m.edge}">🎯 use ${fmtPx(m.edge, 0)} as my target</button></div>`;
+  };
+  $('huntGrid').innerHTML = card(H[0]) + card(H[1]);
+  $('huntGrid').querySelectorAll('[data-usetarget]').forEach(b => b.onclick = () => setMyTarget(+b.dataset.usetarget));
+  renderMyTrade();
+}
+
+/* ================= My trade: entry / target / stop with progress alarms ================= */
+S.my = (() => { try { return JSON.parse(localStorage.getItem('ethRadar.myTrade') || 'null'); } catch (e) { return null; } })();
+function saveMy() { try { localStorage.setItem('ethRadar.myTrade', JSON.stringify(S.my)); } catch (e) { } }
+function fillMyInputs() { const m = S.my || {}; $('mtEntry').value = m.entry || ''; $('mtTarget').value = m.target || ''; $('mtStop').value = m.stop || ''; }
+function setMyTarget(px) {
+  S.my = Object.assign({ entry: S.price }, S.my || {}, { target: +(+px).toFixed(2), flags: {} });
+  if (!(S.my.entry > 0)) S.my.entry = S.price;
+  saveMy(); fillMyInputs(); renderMyTrade();
+}
+function renderMyTrade() {
+  const el = $('mtBody'), m = S.my, p = S.price;
+  if (!m || !(m.entry > 0) || !(m.target > 0) || m.entry === m.target) { el.innerHTML = '<span class="muted">Type your entry and target (or tap "🎯 use … as my target" / "pick target on the map"). You get an alarm at 50%, 80% and when the target is hit; also at the stop if you set one.</span>'; return; }
+  const dir = Math.sign(m.target - m.entry), prog = (p - m.entry) / (m.target - m.entry), pT = touchFn();
+  const sig = S.sigma || ((S.mc && S.mc.s15) || 0.003) * Math.sqrt(96);
+  let pFirst = null;
+  if (m.stop > 0) { const h = dir > 0 ? hitFirst(p, m.target, m.stop, sig, 0) : hitFirst(p, m.stop, m.target, sig, 0); if (h) pFirst = dir > 0 ? h.neutral : 1 - h.neutral; }
+  const v = S.views.D; let liq = null;
+  if (v) { const b = Math.floor(m.target / STEP) - v.b0, lev = [0, 0, 0, 0, 0]; let u = 0; for (let i = b - 1; i <= b + 1; i++) if (i >= 0 && i < v.n) { u += dir > 0 ? v.shortV[i] : v.longV[i]; for (let l = 0; l < 5; l++) lev[l] += v.lev[i * 5 + l]; } liq = { u, mix: levMix(lev) }; }
+  const votes = flowVotes(dir), al = votes.filter(x => x[1]).length, pnl = dir * (p / m.entry - 1) * 100;
+  // alarms (once each, remembered across reloads)
+  m.flags = m.flags || {};
+  const fire = (flag, kind, title, body) => { if (!m.flags[flag]) { m.flags[flag] = Date.now(); saveMy(); fireAlert(kind, title, body, { glow: false, cooldown: 1000 }); } };
+  const hit = dir * (p - m.target) >= 0, stopped = m.stop > 0 && dir * (p - m.stop) <= 0;
+  if (hit) fire('hit', 'tradeTarget', `$${fmtPx(m.target)} reached`, `${dir > 0 ? 'LONG' : 'SHORT'} from $${fmtPx(m.entry)} · ${fmtPct(pnl)} on price`);
+  else if (stopped) fire('stop', 'tradeStop', `$${fmtPx(m.stop)} reached`, `${dir > 0 ? 'LONG' : 'SHORT'} from $${fmtPx(m.entry)} · ${fmtPct(pnl)} on price`);
+  else if (prog >= 0.8) fire('near', 'tradeNear', `${fmtPx(Math.abs(m.target - p), 2)} USDT to $${fmtPx(m.target)}`, `touch in 15 min ≈ ${fmtProb(pT(m.target, 15))} · flow ${al}/4 toward it`);
+  else if (prog >= 0.5) fire('half', 'tradeHalf', `halfway to $${fmtPx(m.target)}`, `touch in 30 min ≈ ${fmtProb(pT(m.target, 30))} · flow ${al}/4 toward it`);
+  const w = Math.max(0, Math.min(1, prog));
+  el.innerHTML = `<div><b class="${dir > 0 ? 'pos' : 'neg'}">${dir > 0 ? '▲ LONG' : '▼ SHORT'}</b> from <b>$${fmtPx(m.entry)}</b> to <b>$${fmtPx(m.target)}</b>${m.stop > 0 ? ` · stop $${fmtPx(m.stop)}` : ''} · now $${fmtPx(p)} (<b class="${pnl >= 0 ? 'pos' : 'neg'}">${fmtPct(pnl)}</b> on price)${hit ? ' · <b class="pos">TARGET HIT ✔</b>' : stopped ? ' · <b class="neg">STOP HIT</b>' : ''}</div>` +
+    `<div class="mt-prog ${prog < 0 ? 'neg' : ''}"><i style="width:${(prog < 0 ? Math.min(1, -prog) : w) * 100}%"></i><b>${Math.round(prog * 100)}% of the way</b></div>` +
+    `<div class="mt-nums"><div><div class="t">to target</div><div class="v">${fmtPx(Math.abs(m.target - p), 2)} USDT</div></div>` +
+    `<div><div class="t">touch target 15 min</div><div class="v">${fmtProb(pT(m.target, 15))}</div></div><div><div class="t">30 min</div><div class="v">${fmtProb(pT(m.target, 30))}</div></div><div><div class="t">1 h</div><div class="v">${fmtProb(pT(m.target, 60))}</div></div>` +
+    (pFirst != null ? `<div><div class="t">target before stop</div><div class="v">${fmtProb(pFirst)}</div></div>` : '') +
+    `<div><div class="t">liquidity at target</div><div class="v" style="font-size:14px">${liq ? fmtUsd(liq.u) : '—'}</div><div class="t">${liq ? liq.mix : ''}</div></div>` +
+    `<div><div class="t">flow toward target</div><div class="v">${al}/4</div><div class="t">${votes.filter(x => x[1]).map(x => x[0]).join(', ') || 'none'}</div></div></div>`;
+}
+function bindMyTrade() {
+  fillMyInputs();
+  const upd = () => {
+    const e = parseFloat($('mtEntry').value), t = parseFloat($('mtTarget').value), s = parseFloat($('mtStop').value);
+    const prev = S.my || {};
+    S.my = { entry: e > 0 ? e : null, target: t > 0 ? t : null, stop: s > 0 ? s : null, flags: (prev.target === t && prev.entry === e) ? prev.flags : {} };
+    saveMy(); renderMyTrade();
+  };
+  ['mtEntry', 'mtTarget', 'mtStop'].forEach(id => $(id).addEventListener('change', upd));
+  $('mtNow').onclick = () => { $('mtEntry').value = S.price ? S.price.toFixed(2) : ''; upd(); };
+  $('mtClear').onclick = () => { S.my = null; saveMy(); fillMyInputs(); renderMyTrade(); };
+  $('mtPick').onclick = () => { S.pickTarget = !S.pickTarget; $('mtPick').classList.toggle('on', S.pickTarget); $('mtPick').textContent = S.pickTarget ? '👆 now tap a bar on the 1-day or 1-week map' : '🎯 pick target on the map'; };
+}
+
 /* ================= Tooltips ================= */
 function placeTip(tip, ev) {
   tip.style.display = 'block';
@@ -2938,6 +3133,11 @@ function bindTips() {
       const v = S.views[V.id]; if (!v || !v.geom) return;
       const r = cv.getBoundingClientRect(), i = Math.floor((ev.clientX - r.left - v.geom.padL) / v.geom.bw);
       if (i < 0 || i >= v.n) return;
+      if (S.pickTarget) {   // "pick target on the map": the band's edge nearest to price becomes my target
+        const b = v.b0 + i, px = b * STEP >= v.p ? b * STEP : (b + 1) * STEP;
+        S.pickTarget = false; $('mtPick').classList.remove('on'); $('mtPick').textContent = '🎯 pick target on the map';
+        setMyTarget(px); return;
+      }
       S.sel = { view: V.id, b: v.b0 + i };
       renderInspector();
     });
@@ -3113,7 +3313,14 @@ async function init() {
   if (only === 'maps') {
     document.body.classList.add('only-maps');
     cfg.sound = false; cfg.notify = false; cfg.vibrate = false;   // in memory only, never saved
-    fireAlert = () => false;
+    // only hunt / my-trade alarms leave the frame: the parent page shows the pop-up and plays the sound
+    fireAlert = (kind, title, detail) => {
+      if (!HUNT_KINDS.has(kind)) return false;
+      const A = ALERT_KINDS[kind];
+      logEvent(A.cls, `<b>${esc(A.side)}</b> — ${esc(title)}. ${esc(detail)}`);
+      try { parent.postMessage({ src: 'ethmaps', alert: { kind, dir: A.cls === 'down' ? -1 : 1, title: A.side, line: title, body: detail } }, '*'); } catch (e) { }
+      return true;
+    };
     setInterval(() => {
       try {
         let h = 0; document.querySelectorAll('.keep').forEach(el => { h = Math.max(h, el.getBoundingClientRect().bottom + window.scrollY); });
@@ -3122,6 +3329,7 @@ async function init() {
     }, 1000);
   }
   bindUI();
+  bindMyTrade();
   if (!only) prerenderSounds();
   if (cfg.wake && !only) requestWake();
   setInterval(updateSoundPill, 2000);
@@ -3135,9 +3343,9 @@ async function init() {
     loadStats(); setInterval(loadStats, 60000);
     loadOptions(); setInterval(loadOptions, 120000);
     setTimeout(scanCoins, 4000); setInterval(scanCoins, 300000);
-    loadBooks(); setInterval(loadBooks, 15000);
     setTimeout(trainModel, 6000); setInterval(trainModel, 3600e3);
   }
+  loadBooks(); setInterval(loadBooks, 15000);   // order book also feeds the hunt flow checks
   setInterval(render, 1000);
   await loadHistory();
   setInterval(loadHistory, 30 * 60000);

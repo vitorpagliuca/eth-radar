@@ -91,14 +91,14 @@ tr.pick td{background:#1e293b;font-weight:800;color:#fde68a}
   <div id="dBody"></div>
 </section>
 
+<section class="card maps">
+  <h2>Liquidity hunt · my trade alarm · liquidation maps · 3-day heatmap <a href="full.html" style="float:right;color:#93c5fd;text-decoration:none;text-transform:none;letter-spacing:0">open full radar →</a></h2>
+  <iframe id="mapsFrame" src="full.html?only=maps" title="Liquidation maps" loading="eager" scrolling="no"></iframe>
+</section>
+
 <section class="card">
   <h2>Checklist · <span id="ckSum"></span></h2>
   <div class="check" id="check"></div>
-</section>
-
-<section class="card maps">
-  <h2>Liquidation maps · 1 day / 1 week · 3-day heatmap <a href="full.html" style="float:right;color:#93c5fd;text-decoration:none;text-transform:none;letter-spacing:0">open full radar →</a></h2>
-  <iframe id="mapsFrame" src="full.html?only=maps" title="Liquidation maps" loading="eager" scrolling="no"></iframe>
 </section>
 
 <section class="card">
@@ -146,7 +146,12 @@ const cfg = (() => {
   try { const s = JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); const c = Object.assign(d, s); if ((s.v || 0) < 2) { c.fee = 0; c.v = 2; } return c; } catch (e) { return d; }   // v2: no trading cost by default
 })();
 // the embedded liquidation maps tell us their height so the frame never needs its own scrollbar
-window.addEventListener('message', e => { if (e.data && e.data.src === 'ethmaps' && e.data.h > 200) { const f = $('mapsFrame'); if (f && Math.abs(f.offsetHeight - e.data.h) > 4) f.style.height = e.data.h + 'px'; } });
+window.addEventListener('message', e => {
+  if (!e.data || e.data.src !== 'ethmaps') return;
+  if (e.data.h > 200) { const f = $('mapsFrame'); if (f && Math.abs(f.offsetHeight - e.data.h) > 4) f.style.height = e.data.h + 'px'; }
+  // liquidity-hunt / my-trade alarms raised inside the maps frame
+  if (e.data.alert) { const a = e.data.alert; toast(a.dir, a.title, `${a.line}<br>${a.body}`); huntSound(a.kind); try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(a.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { } document.title = `${a.title} · ETH`; setTimeout(() => { document.title = 'ETH 15m Entry'; }, 60000); }
+});
 const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { } };
 const S = { k: [], oi: [], price: null, I: null, bt: null, book: null, hl: null, lastSetupT: 0, sigLog: [] };
 const fmt = (p, d = 2) => p == null || !isFinite(p) ? '—' : p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -632,6 +637,27 @@ function beep(up) {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
     const t0 = actx.currentTime + 0.02, notes = up ? [392, 494, 587] : [587, 494, 392];
     notes.forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.value = f; const a = t0 + i * 0.13; g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(0.35, a + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, a + (i === 2 ? 0.35 : 0.11)); o.connect(g).connect(actx.destination); o.start(a); o.stop(a + 0.4); });
+  } catch (e) { }
+}
+// Hunt / my-trade sounds — different rhythm from the setup chirp: sonar pings (hunt), bright steps (capture / target),
+// low double (stop). Pitch rises for up, falls for down. Notes: [start s, from Hz, to Hz, length s].
+const HUNT_SND = {
+  huntUp: [[0, 420, 420, .1], [.22, 500, 500, .1], [.44, 500, 540, .28]], huntDown: [[0, 500, 500, .1], [.22, 420, 420, .1], [.44, 420, 380, .28]],
+  capUp: [[0, 440, 440, .07], [.09, 500, 500, .07], [.18, 560, 560, .35]], capDown: [[0, 560, 560, .07], [.09, 500, 500, .07], [.18, 440, 440, .35]],
+  tradeHalf: [[0, 470, 470, .18]], tradeNear: [[0, 470, 470, .12], [.18, 520, 520, .2]],
+  tradeTarget: [[0, 440, 440, .07], [.09, 500, 500, .07], [.18, 560, 560, .07], [.3, 560, 560, .4]], tradeStop: [[0, 320, 270, .22], [.3, 300, 250, .35]]
+};
+function huntSound(kind) {
+  if (!cfg.snd || !HUNT_SND[kind]) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
+    const t0 = actx.currentTime + 0.02;
+    for (const [st, f0, f1, len] of HUNT_SND[kind]) {
+      const o = actx.createOscillator(), g = actx.createGain(), a = t0 + st;
+      o.type = 'triangle'; o.frequency.setValueAtTime(f0, a); o.frequency.exponentialRampToValueAtTime(f1, a + len - 0.01);
+      g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(0.35, a + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, a + len);
+      o.connect(g).connect(actx.destination); o.start(a); o.stop(a + len + 0.02);
+    }
   } catch (e) { }
 }
 function toast(dir, title, body) {
