@@ -95,6 +95,8 @@ table.walls{margin-top:6px}table.walls td{padding:2px 6px;font-size:12px}table.w
 .sndtest{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;color:var(--muted)}
 .sndtest button{padding:3px 7px;font-size:11.5px}
 .ver{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#1e293b;color:#93c5fd;font-size:11px}
+.symsw{display:inline-flex;border:1px solid #334155;border-radius:7px;overflow:hidden;vertical-align:3px;margin-left:6px}
+.symsw a{font-size:12px;font-weight:700;padding:2px 9px;color:#94a3b8;text-decoration:none}.symsw a.on{background:#2563eb;color:#fff}
 .hunt{border:1px solid #3b4a6b}
 .hunt-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .hm{border-radius:10px;padding:10px 12px;background:var(--panel2);border:1px solid #243049}
@@ -269,7 +271,7 @@ button:hover{background:#273449}
 </head>
 <body>
 <header>
-  <div class="brand"><h1>ETH Liquidity Radar <span class="ver">v9 · 26 Nov 2026</span> <a href="index.html" style="font-size:13px;color:#93c5fd;text-decoration:none;font-weight:600">← 15-min decision view</a></h1><span class="sub">ETHUSDT perpetual · <b>estimated</b> liquidation maps (model, not real positions) · ETH options open interest</span></div>
+  <div class="brand"><h1>ETH Liquidity Radar <span class="ver">v9 · 26 Nov 2026</span> <span class="symsw"><a href="?sym=ETH" data-sym="ETH">ETH</a><a href="?sym=BTC" data-sym="BTC">BTC</a></span> <a id="backLink" href="index.html" style="font-size:13px;color:#93c5fd;text-decoration:none;font-weight:600">← 15-min decision view</a></h1><span class="sub">ETHUSDT perpetual · <b>estimated</b> liquidation maps (model, not real positions) · ETH options open interest</span></div>
   <div class="px"><span id="price">—</span><small id="pxsrc"></small></div>
   <div class="dots" id="dots">
     <span class="dot" id="dot-bnrest" title="waiting"><i></i>Binance REST</span>
@@ -472,7 +474,20 @@ button:hover{background:#273449}
 <script>
 'use strict';
 /* ================= Constants and settings ================= */
-const STEP = 5;
+// ?sym=BTC switches the whole radar to BTC/USDT (default ETH/USDT)
+const SYM = (() => { try { const s = (new URLSearchParams(location.search).get('sym') || 'ETH').toUpperCase(); return ['ETH', 'BTC'].includes(s) ? s : 'ETH'; } catch (e) { return 'ETH'; } })();
+const PAIR = SYM + 'USDT', PAIR_L = PAIR.toLowerCase();
+const STEP = SYM === 'BTC' ? 100 : 5;   // liquidation band width in USDT
+// relabel the static page for the chosen symbol and wire the ETH/BTC switch
+(() => {
+  if (SYM !== 'ETH') {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) if (n.parentNode.nodeName !== 'SCRIPT' && !n.parentNode.closest('.symsw') && /ETH/.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/ETHUSDT/g, PAIR).replace(/\bETH\b/g, SYM);
+    document.title = document.title.replace(/ETH/g, SYM);
+  }
+  document.querySelectorAll('.symsw a').forEach(a => { a.classList.toggle('on', a.dataset.sym === SYM); });
+  const bl = document.getElementById('backLink'); if (bl) bl.href = 'index.html' + (SYM === 'ETH' ? '' : '?sym=' + SYM);
+})();
 const LEVS = [5, 10, 25, 50, 100];
 const LEV_COLORS = ['#1c4891', '#2d67c4', '#4b8ae3', '#86b6f4', '#f5a524'];
 const SIDE_COLORS = ['#e0525e', '#2fb37a'];   // longs, shorts ("All leverage" mode)
@@ -547,9 +562,9 @@ function fmtUsd(v) {
 function fmtEth(v) {
   if (v == null || !isFinite(v)) return '—';
   const a = Math.abs(v);
-  if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M ETH';
-  if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K ETH';
-  return v.toFixed(0) + ' ETH';
+  if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M ' + SYM;
+  if (a >= 1e3) return (v / 1e3).toFixed(1) + 'K ' + SYM;
+  return v.toFixed(0) + ' ' + SYM;
 }
 function fmtPx(p, d = 2) { return p == null || !isFinite(p) ? '—' : p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
 function fmtPct(x, d = 2) { return x == null || !isFinite(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d) + '%'; }
@@ -754,13 +769,13 @@ function oiDeltas(pts) {
   return m;
 }
 async function loadHistBinance() {
-  const kl = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=15m&limit=1000`);
+  const kl = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=15m&limit=1000`);
   const candles = kl.map(k => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4] }));
-  let oiA = await getJSON(`${BN}/futures/data/openInterestHist?symbol=ETHUSDT&period=15m&limit=500`);
+  let oiA = await getJSON(`${BN}/futures/data/openInterestHist?symbol=${PAIR}&period=15m&limit=500`);
   if (!Array.isArray(oiA) || !oiA.length) throw new Error('empty OI');
   try {
     const end = Math.min(...oiA.map(x => x.timestamp)) - 1;
-    const oiB = await getJSON(`${BN}/futures/data/openInterestHist?symbol=ETHUSDT&period=15m&limit=500&endTime=${end}`);
+    const oiB = await getJSON(`${BN}/futures/data/openInterestHist?symbol=${PAIR}&period=15m&limit=500&endTime=${end}`);
     if (Array.isArray(oiB)) oiA = oiB.concat(oiA);
   } catch (e) { /* only ~5 days of OI */ }
   const seen = new Set(), pts = [];
@@ -768,12 +783,12 @@ async function loadHistBinance() {
   return { candles, oi: oiDeltas(pts) };
 }
 async function loadHistBybit() {
-  const kj = await getJSON(`${BY}/v5/market/kline?category=linear&symbol=ETHUSDT&interval=15&limit=1000`);
+  const kj = await getJSON(`${BY}/v5/market/kline?category=linear&symbol=${PAIR}&interval=15&limit=1000`);
   if (kj.retCode !== 0) throw new Error(kj.retMsg || 'Bybit kline');
   const candles = kj.result.list.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4] })).reverse();
   const pts = []; let cursor = '';
   for (let pg = 0; pg < 4; pg++) {
-    const j = await getJSON(`${BY}/v5/market/open-interest?category=linear&symbol=ETHUSDT&intervalTime=15min&limit=200${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
+    const j = await getJSON(`${BY}/v5/market/open-interest?category=linear&symbol=${PAIR}&intervalTime=15min&limit=200${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
     if (j.retCode !== 0) throw new Error(j.retMsg || 'Bybit OI');
     const L = j.result.list || [];
     for (const x of L) pts.push({ t: +x.timestamp, v: +x.openInterest });
@@ -818,7 +833,7 @@ function updateByScale() {
 }
 async function pollOI() {
   try {
-    const j = await getJSON(`${BN}/fapi/v1/openInterest?symbol=ETHUSDT`, 8000);
+    const j = await getJSON(`${BN}/fapi/v1/openInterest?symbol=${PAIR}`, 8000);
     const v = +j.openInterest;
     if (v > 0 && S.model) { const slot = Math.floor(Date.now() / T15) * T15; if (!S.model.oi.has(slot)) S.model.oi.set(slot, v); }   // keep the model's OI feature fed between retrains
     if (v > 0) { S.bnOIraw = v; S.bnOIAt = Date.now(); updateByScale(); S.oi = v; S.oiSrc = 'binance'; setDot('bnrest', 'ok', 'OI ' + hhmmss(Date.now())); }
@@ -827,12 +842,12 @@ async function pollOI() {
 async function loadRsi() {
   for (const tf of TFS) {
     try {
-      const k = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=${tf.bn}&limit=200`);
+      const k = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=${tf.bn}&limit=200`);
       S.rsi[tf.k] = k.map(x => +x[4]);
       if (tf.k === '15m') S.k15 = k.map(x => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], tb: +x[9] }));   // tb = taker buy volume
     } catch (e) {
       try {
-        const j = await getJSON(`${BY}/v5/market/kline?category=linear&symbol=ETHUSDT&interval=${tf.by}&limit=200`);
+        const j = await getJSON(`${BY}/v5/market/kline?category=linear&symbol=${PAIR}&interval=${tf.by}&limit=200`);
         if (j.retCode !== 0) throw new Error(j.retMsg);
         S.rsi[tf.k] = j.result.list.map(x => +x[4]).reverse();
         if (tf.k === '15m') S.k15 = j.result.list.map(x => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], tb: null })).reverse();
@@ -844,17 +859,17 @@ async function loadRsi() {
 async function loadStats() {
   const st = {};
   const jobs = [
-    getJSON(`${BN}/fapi/v1/premiumIndex?symbol=ETHUSDT`).then(j => { st.funding = +j.lastFundingRate; st.nextFunding = +j.nextFundingTime; st.mark = +j.markPrice; st.index = +j.indexPrice; }),
-    getJSON(`${BN}/futures/data/globalLongShortAccountRatio?symbol=ETHUSDT&period=15m&limit=1`).then(j => { st.lsAcc = j[0]; }),
-    getJSON(`${BN}/futures/data/topLongShortPositionRatio?symbol=ETHUSDT&period=15m&limit=1`).then(j => { st.lsTop = j[0]; }),
-    getJSON(`${BN}/futures/data/takerlongshortRatio?symbol=ETHUSDT&period=15m&limit=1`).then(j => { st.taker = j[0]; })
+    getJSON(`${BN}/fapi/v1/premiumIndex?symbol=${PAIR}`).then(j => { st.funding = +j.lastFundingRate; st.nextFunding = +j.nextFundingTime; st.mark = +j.markPrice; st.index = +j.indexPrice; }),
+    getJSON(`${BN}/futures/data/globalLongShortAccountRatio?symbol=${PAIR}&period=15m&limit=1`).then(j => { st.lsAcc = j[0]; }),
+    getJSON(`${BN}/futures/data/topLongShortPositionRatio?symbol=${PAIR}&period=15m&limit=1`).then(j => { st.lsTop = j[0]; }),
+    getJSON(`${BN}/futures/data/takerlongshortRatio?symbol=${PAIR}&period=15m&limit=1`).then(j => { st.taker = j[0]; })
   ];
   await Promise.allSettled(jobs);
   S.stats = st;
 }
 
 /* ================= Options (Deribit + Bybit) ================= */
-const OPT_RE = /^ETH-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])/;
+const OPT_RE = new RegExp(`^${SYM}-(\\d{1,2})([A-Z]{3})(\\d{2})-([\\d.]+)-([CP])`);
 function parseOpt(name) {
   const m = OPT_RE.exec(name); if (!m || !(m[2] in MONTHS)) return null;
   return { expL: m[1] + m[2] + m[3], exp: Date.UTC(2000 + +m[3], MONTHS[m[2]], +m[1], 8), k: +m[4], type: m[5] };
@@ -863,7 +878,7 @@ async function loadOptions() {
   const out = [];
   try {
     setDot('drb', 'wait');
-    const j = await getJSON(`${DRB}/api/v2/public/get_book_summary_by_currency?currency=ETH&kind=option`, 15000);
+    const j = await getJSON(`${DRB}/api/v2/public/get_book_summary_by_currency?currency=${SYM}&kind=option`, 15000);
     let n = 0;
     for (const r of j.result || []) {
       const o = parseOpt(r.instrument_name); if (!o || !(r.open_interest > 0)) continue;
@@ -873,7 +888,7 @@ async function loadOptions() {
   } catch (e) { setDot('drb', 'err', e.message); }
   try {
     setDot('byopt', 'wait');
-    const j = await getJSON(`${BY}/v5/market/tickers?category=option&baseCoin=ETH`, 15000);
+    const j = await getJSON(`${BY}/v5/market/tickers?category=option&baseCoin=${SYM}`, 15000);
     if (j.retCode !== 0) throw new Error(j.retMsg);
     let n = 0;
     for (const r of j.result.list || []) {
@@ -960,8 +975,8 @@ function makeWS(name, urls, dot, onOpen, onMsg, pingFn, pingMs) {
 }
 function connectAll() {
   // Binance now serves market data on /market/stream; the legacy path connects but may stay silent.
-  makeWS('binance', ['wss://fstream.binance.com/market/stream?streams=ethusdt@kline_1m/ethusdt@forceOrder/ethusdt@aggTrade',
-    'wss://fstream.binance.com/stream?streams=ethusdt@kline_1m/ethusdt@forceOrder/ethusdt@aggTrade'], 'bnws', null, m => {
+  makeWS('binance', [`wss://fstream.binance.com/market/stream?streams=${PAIR_L}@kline_1m/${PAIR_L}@forceOrder/${PAIR_L}@aggTrade`,
+    `wss://fstream.binance.com/stream?streams=${PAIR_L}@kline_1m/${PAIR_L}@forceOrder/${PAIR_L}@aggTrade`], 'bnws', null, m => {
     const d = m.data; if (!d) return;
     if (d.e === 'aggTrade') { onAggTrade(+d.p, +d.q, d.m, d.T); return; }   // m = buyer is maker → seller was the aggressor
     if (d.e === 'kline') { S.bnLastTick = Date.now(); onTick(+d.k.c, 'Binance', +d.k.l, +d.k.h); }
@@ -971,9 +986,9 @@ function connectAll() {
     }
   });
   makeWS('bybit', ['wss://stream.bybit.com/v5/public/linear'], 'byws',
-    ws => ws.send(JSON.stringify({ op: 'subscribe', args: ['tickers.ETHUSDT', 'allLiquidation.ETHUSDT'] })),
+    ws => ws.send(JSON.stringify({ op: 'subscribe', args: [`tickers.${PAIR}`, `allLiquidation.${PAIR}`] })),
     m => {
-      if (m.topic === 'tickers.ETHUSDT' && m.data) {
+      if (m.topic === `tickers.${PAIR}` && m.data) {
         const d = m.data;
         if (d.lastPrice && Date.now() - S.bnLastTick > 5000) onTick(+d.lastPrice, 'Bybit');
         if (d.fundingRate) S.byFunding = +d.fundingRate;
@@ -982,12 +997,12 @@ function connectAll() {
           S.byOIraw = +d.openInterest; updateByScale();
           if (S.oiSrc !== 'binance' || Date.now() - S.bnOIAt > 45000) { S.oi = S.byOIraw * S.byScale; S.oiSrc = 'bybit'; }
         }
-      } else if (m.topic === 'allLiquidation.ETHUSDT' && Array.isArray(m.data)) {
+      } else if (m.topic === `allLiquidation.${PAIR}` && Array.isArray(m.data)) {
         for (const x of m.data) { const px = +x.p; onRealLiq(px, px * (+x.v), x.S === 'Buy' ? 0 : 1, 'Bybit', x.T); } // Buy = long liquidated
       }
     }, ws => ws.send(JSON.stringify({ op: 'ping' })), 20000);
   makeWS('hyperliquid', ['wss://api.hyperliquid.xyz/ws'], 'hl',
-    ws => ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin: 'ETH', nSigFigs: 3 } })),
+    ws => ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin: SYM, nSigFigs: SYM === 'BTC' ? 4 : 3 } })),
     m => {
       if (m.channel === 'l2Book' && m.data && m.data.levels) {
         const [bids, asks] = m.data.levels;
@@ -1205,8 +1220,8 @@ function drawView(V, v) {
   }
   ctx.font = 'bold 11px system-ui,sans-serif';
   const tagY = top - 7;
-  if (v.tB) { ctx.fillStyle = '#f87171'; ctx.textAlign = 'right'; ctx.fillText('◀ TARGET ' + fmtPx(v.tB.edge, 0) + ' · P ' + fmtProb(v.tB.prob), Math.max(150, xNow - 8), tagY); }
-  if (v.tA) { ctx.fillStyle = '#4ade80'; ctx.textAlign = 'left'; ctx.fillText('TARGET ' + fmtPx(v.tA.edge, 0) + ' · P ' + fmtProb(v.tA.prob) + ' ▶', Math.min(W - 150, xNow + 8), tagY); }
+  if (v.tB) { ctx.fillStyle = '#f87171'; ctx.textAlign = 'right'; ctx.fillText('◀ TARGET ' + fmtPx(v.tB.edge, 0) + ' · touch ' + fmtProb(v.tB.prob), Math.max(150, xNow - 8), tagY); }
+  if (v.tA) { ctx.fillStyle = '#4ade80'; ctx.textAlign = 'left'; ctx.fillText('TARGET ' + fmtPx(v.tA.edge, 0) + ' · touch ' + fmtProb(v.tA.prob) + ' ▶', Math.min(W - 150, xNow + 8), tagY); }
   ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
   ctx.beginPath(); ctx.moveTo(Math.round(xNow) + 0.5, stripY); ctx.lineTo(Math.round(xNow) + 0.5, bot); ctx.stroke(); ctx.setLineDash([]);
   ctx.strokeStyle = '#334155'; ctx.beginPath(); ctx.moveTo(padL, bot + 0.5); ctx.lineTo(W - padR, bot + 0.5); ctx.stroke();
@@ -1235,10 +1250,19 @@ function drawView(V, v) {
   ctx.textAlign = 'right'; ctx.fillStyle = '#86efac';
   ctx.fillText('shorts →', W - padR - 2, top + 20);
 }
+// The two touch chances above are independent ("at some point in the period") and can both happen.
+// This line answers the trading question instead: which target is reached FIRST.
+function firstLine(V, v) {
+  if (!v.tA || !v.tB || !S.sigma) return '';
+  const p24 = priceAgo(DAY), mu = p24 ? Math.log(v.p / p24) : 0;
+  const h = hitFirst(v.p, v.tA.edge, v.tB.edge, S.sigma, mu); if (!h) return '';
+  const dn = Math.round((1 - h.neutral) * 100), dt = Math.round((1 - h.trend) * 100);
+  return `<div class="tg"><b>Which comes first:</b> below <b class="neg">${dn}%</b> · above <b class="pos">${100 - dn}%</b> <span class="muted">(volatility only)</span> · if the last 24 h drift (${fmtPct(mu * 100)}) continues: below <b class="neg">${dt}%</b> · above <b class="pos">${100 - dt}%</b> · typical time to hit one ≈ ${fmtEta(h.etaDays)}</div>`;
+}
 function renderSummary(V, v) {
   const el = $(V.sum);
   const tg = (t, dir) => t
-    ? `<div class="tg">${dir < 0 ? 'Target below' : 'Target above'}: <b class="${dir < 0 ? 'neg' : 'pos'}">${fmtPx(t.edge, 0)} (${fmtPct(t.dist)})</b> · cluster ${fmtPx(t.lo, 0)}–${fmtPx(t.hi, 0)} · ${fmtUsd(t.value)} · touch probability in ${V.label}: ${fmtProb(t.prob)}</div>`
+    ? `<div class="tg">${dir < 0 ? 'Target below' : 'Target above'}: <b class="${dir < 0 ? 'neg' : 'pos'}">${fmtPx(t.edge, 0)} (${fmtPct(t.dist)})</b> · cluster ${fmtPx(t.lo, 0)}–${fmtPx(t.hi, 0)} · ${fmtUsd(t.value)} · chance to touch it at some point in ${V.label}: ${fmtProb(t.prob)}</div>`
     : `<div class="tg muted">${dir < 0 ? 'Target below' : 'Target above'}: no relevant cluster in range</div>`;
   const chip = c => `<span class="chip${c.target ? ' tgt ' + (c.dir < 0 ? 'neg' : 'pos') : ''}" title="touch probability ${fmtProb(c.prob)}">${fmtPx(c.lo, 0)}–${fmtPx(c.hi, 0)} · ${fmtUsd(c.value)} · ${fmtPct(c.dist)}</span>`;
   const cl = v.clB.slice().sort((a, b) => a.lo - b.lo).concat(v.clA.slice().sort((a, b) => a.lo - b.lo));
@@ -1253,7 +1277,7 @@ function renderSummary(V, v) {
   rows += `<tr class="all"><td>All leverage</td><td class="neg">${fmtUsd(tL)}</td><td class="pos">${fmtUsd(tS)}</td><td>${fmtUsd(tL + tS)}</td></tr>`;
   el.innerHTML =
     `<div class="tots"><span>Longs (liquidate below): <b class="neg">${fmtUsd(v.sumLong)}</b></span><span>Shorts (liquidate above): <b class="pos">${fmtUsd(v.sumShort)}</b></span><span>Long/short ratio: <b>${v.sumShort > 0 ? (v.sumLong / v.sumShort).toFixed(2) : '—'}</b></span><span class="muted">daily σ ${S.sigma ? (S.sigma * 100).toFixed(2) + '%' : '—'}</span></div>` +
-    tg(v.tB, -1) + tg(v.tA, 1) +
+    tg(v.tB, -1) + tg(v.tA, 1) + firstLine(V, v) +
     `<div class="tg muted">${vac.length ? vac.join(' · ') : 'no vacuum ≥1.5% in range'}</div>` +
     `<div class="chips">${cl.map(chip).join('') || '<span class="muted">no clusters</span>'}</div>` +
     `<table class="lev"><thead><tr><th>Leverage</th><th>Longs</th><th>Shorts</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>` +
@@ -1445,7 +1469,7 @@ function renderStats() {
   if (Wb && Wb.imb1.b + Wb.imb1.a > 0) { const q = Wb.imb1.b / Math.max(1, Wb.imb1.a); tile('Order book ±1% · bids/asks', q.toFixed(2), `bids ${fmtUsd(Wb.imb1.b)} · asks ${fmtUsd(Wb.imb1.a)} · 3 exchanges`, q >= 1 ? 'pos' : 'neg'); }
   const cx = S.scan && S.scan.ctx;
   if (cx) tile('Market now · BTC 24 h', fmtPct(cx.btc24), 'BTC $' + fmtPx(cx.btcPx, 0), cx.btc24 >= 0 ? 'pos' : 'neg');
-  if (cx && isFinite(cx.corr)) tile('ETH moves with BTC', cx.corr.toFixed(2), 'correlation of 15-min returns, last 2 days' + (cx.corr > 0.8 ? ' · moving together' : cx.corr < 0.5 ? ' · decoupled' : ''));
+  if (cx && isFinite(cx.corr)) tile(SYM === 'BTC' ? 'BTC vs ETH correlation' : 'ETH moves with BTC', cx.corr.toFixed(2), 'correlation of 15-min returns, last 2 days' + (cx.corr > 0.8 ? ' · moving together' : cx.corr < 0.5 ? ' · decoupled' : ''));
   if (S.bnOIraw) tile('Open interest · Binance', fmtEth(S.bnOIraw), S.price ? '≈ ' + fmtUsd(S.bnOIraw * S.price) : '');
   if (S.byOIraw) tile('Open interest · Bybit', fmtEth(S.byOIraw), S.price ? '≈ ' + fmtUsd(S.byOIraw * S.price) : '');
   if (st.mark && st.index) tile('Mark vs index · Binance', fmtPct((st.mark / st.index - 1) * 100, 3), 'mark ' + fmtPx(st.mark) + ' · index ' + fmtPx(st.index));
@@ -1657,7 +1681,7 @@ function playAlert(kind) {
 }
 let titleTimer = null;
 function flashTitle(text) {
-  const base = 'ETH Liquidity Radar';
+  const base = SYM + ' Liquidity Radar';
   clearInterval(titleTimer);
   let n = 0;
   titleTimer = setInterval(() => {
@@ -1674,7 +1698,7 @@ function showToast(kind, title, detail) {
   const box = $('toasts');
   const el = document.createElement('div');
   el.className = 'toast ' + A.cls;
-  el.innerHTML = `<div class="ic">${A.icon}</div><div class="tx"><div class="side">${esc(A.side)}</div><div class="tt">${esc(title)}</div><div class="td">${esc(detail)}</div><div class="tm">${hhmmss(Date.now())} · ETH $${fmtPx(S.price)}</div></div><button class="x" title="close">×</button><div class="bar"></div>`;
+  el.innerHTML = `<div class="ic">${A.icon}</div><div class="tx"><div class="side">${esc(A.side)}</div><div class="tt">${esc(title)}</div><div class="td">${esc(detail)}</div><div class="tm">${hhmmss(Date.now())} · ${SYM} $${fmtPx(S.price)}</div></div><button class="x" title="close">×</button><div class="bar"></div>`;
   el.querySelector('.x').onclick = () => el.remove();
   box.appendChild(el);
   while (box.children.length > 4) box.firstChild.remove();
@@ -1713,8 +1737,8 @@ function fireAlert(kind, title, detail, opts) {
   if (soundAllowed(kind)) vibrate(A.cls);
   showToast(kind, title, detail);
   if (opts.glow !== false) edgeGlow(A.cls);
-  flashTitle(A.icon + ' ' + A.side + ' · ETH $' + fmtPx(S.price, 0));
-  notifyDesktop('ETH · ' + A.side, title + ' — ' + detail);
+  flashTitle(A.icon + ' ' + A.side + ' · ' + SYM + ' $' + fmtPx(S.price, 0));
+  notifyDesktop(SYM + ' · ' + A.side, title + ' — ' + detail);
   logAlert(kind, A.side);
   if (kind !== 'test') logEvent(A.cls, `<b>${esc(A.side)}</b> — ${esc(title)}. ${esc(detail)}`);
   return true;
@@ -1904,7 +1928,7 @@ function render() {
     const stale = !S.demo && S.lastTickAt && Date.now() - S.lastTickAt > 15000;
     $('pxsrc').textContent = stale
       ? '⚠ price frozen for ' + Math.round((Date.now() - S.lastTickAt) / 1000) + ' s — no live data'
-      : S.priceSrc ? (S.demo ? 'simulated' : 'via ' + S.priceSrc) + (S.oi ? ' · OI ' + Math.round(S.oi).toLocaleString('en-US') + ' ETH' + (S.oiSrc === 'bybit' ? ' (Bybit ×' + S.byScale.toFixed(1) + ')' : '') : '') : '';
+      : S.priceSrc ? (S.demo ? 'simulated' : 'via ' + S.priceSrc) + (S.oi ? ' · OI ' + Math.round(S.oi).toLocaleString('en-US') + ' ' + SYM + (S.oiSrc === 'bybit' ? ' (Bybit ×' + S.byScale.toFixed(1) + ')' : '') : '') : '';
     $('pxsrc').style.color = stale ? '#f5c542' : '';
   });
   const rs = rsiState(); step('rsi', () => renderRsi(rs));
@@ -2238,19 +2262,19 @@ function renderScan() {
   const info = $('scanInfo'); if (!info) return;
   if (S.demo) { info.textContent = 'off in demo mode (uses live Binance data)'; return; }
   if (!S.scan.at) { if (!S.scan.busy) info.textContent = 'waiting…'; return; }
-  info.textContent = `same model as ETH, 15-min data from Binance · updated ${hhmmss(S.scan.at)} · refreshes every 5 min`;
+  info.textContent = `same model as the main map, 15-min data from Binance · updated ${hhmmss(S.scan.at)} · refreshes every 5 min`;
   $('rankBody').innerHTML = S.scan.rows.slice(0, 10).map((r, i) => `<tr class="${r.dir < 0 ? 'rk-dn' : 'rk-up'}"><td><span class="rk">${i + 1}</span> <b>${r.coin}</b><div class="muted">${fmtCoin(r.price)}</div></td>` +
     `<td class="${r.dir < 0 ? 'neg' : 'pos'}">${r.dir < 0 ? '▼ long squeeze' : '▲ short squeeze'}</td><td>${fmtCoin(r.lo)}–${fmtCoin(r.hi)}</td><td>${fmtPct(r.dist)}</td><td>${fmtUsd(r.usd)}</td>` +
     `<td><b>${fmtProb(r.p1)}</b></td><td>${fmtProb(r.p7)}</td></tr>`).join('');
 }
 
 /* ================= Order-book walls (Binance + Bybit + Hyperliquid, $5 bins) ================= */
-const WALL_BIN = 5;
+const WALL_BIN = STEP;
 async function loadBooks() {
   if (S.demo) return;
   await Promise.allSettled([
-    getJSON(`${BN}/fapi/v1/depth?symbol=ETHUSDT&limit=1000`, 8000).then(j => { S.bnBook = { bids: j.bids.map(([p, q]) => [+p, +p * +q]), asks: j.asks.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; }),
-    getJSON(`${BY}/v5/market/orderbook?category=linear&symbol=ETHUSDT&limit=500`, 8000).then(j => { if (j.retCode !== 0) throw new Error(j.retMsg); S.byBook = { bids: j.result.b.map(([p, q]) => [+p, +p * +q]), asks: j.result.a.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; })
+    getJSON(`${BN}/fapi/v1/depth?symbol=${PAIR}&limit=1000`, 8000).then(j => { S.bnBook = { bids: j.bids.map(([p, q]) => [+p, +p * +q]), asks: j.asks.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; }),
+    getJSON(`${BY}/v5/market/orderbook?category=linear&symbol=${PAIR}&limit=500`, 8000).then(j => { if (j.retCode !== 0) throw new Error(j.retMsg); S.byBook = { bids: j.result.b.map(([p, q]) => [+p, +p * +q]), asks: j.result.a.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; })
   ]);
 }
 function computeWalls() {
@@ -2521,14 +2545,14 @@ const FEAT_NAMES = ['15m RSI level', '15m RSI change', 'candle body (signed)', '
 S.model = null; S.sigLog = []; S.sigStats = { win: 0, loss: 0, exp: 0 };
 const clip = (x, a, b) => Math.max(a, Math.min(b, x));
 async function loadTrainData() {
-  const k1 = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=15m&limit=1500`, 15000);
+  const k1 = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=15m&limit=1500`, 15000);
   let rows = k1;
-  try { const k2 = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=15m&limit=1500&endTime=${k1[0][0] - 1}`, 15000); rows = k2.concat(k1); } catch (e) { }
+  try { const k2 = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=15m&limit=1500&endTime=${k1[0][0] - 1}`, 15000); rows = k2.concat(k1); } catch (e) { }
   const k = rows.map(x => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], tb: +x[9] }));
   const oi = new Map(); let end = null;
   for (let pg = 0; pg < 6; pg++) {
     try {
-      const j = await getJSON(`${BN}/futures/data/openInterestHist?symbol=ETHUSDT&period=15m&limit=500${end ? '&endTime=' + end : ''}`, 15000);
+      const j = await getJSON(`${BN}/futures/data/openInterestHist?symbol=${PAIR}&period=15m&limit=500${end ? '&endTime=' + end : ''}`, 15000);
       if (!Array.isArray(j) || !j.length) break;
       for (const x of j) oi.set(x.timestamp, +x.sumOpenInterest);
       end = Math.min(...j.map(x => x.timestamp)) - 1;
@@ -3063,8 +3087,8 @@ function stopWarnHtml(dir, entry, sl, atr) {
 }
 
 /* ================= My trade: entry / target / stop with progress alarms ================= */
-S.my = (() => { try { return JSON.parse(localStorage.getItem('ethRadar.myTrade') || 'null'); } catch (e) { return null; } })();
-function saveMy() { try { localStorage.setItem('ethRadar.myTrade', JSON.stringify(S.my)); } catch (e) { } }
+S.my = (() => { try { return JSON.parse(localStorage.getItem(SYM === 'ETH' ? 'ethRadar.myTrade' : 'radar.myTrade.' + SYM) || 'null'); } catch (e) { return null; } })();
+function saveMy() { try { localStorage.setItem(SYM === 'ETH' ? 'ethRadar.myTrade' : 'radar.myTrade.' + SYM, JSON.stringify(S.my)); } catch (e) { } }
 function fillMyInputs() { const m = S.my || {}; $('mtEntry').value = m.entry || ''; $('mtTarget').value = m.target || ''; $('mtStop').value = m.stop || ''; }
 function setMyTarget(px) {
   S.my = Object.assign({ entry: S.price }, S.my || {}, { target: +(+px).toFixed(2), flags: {} });

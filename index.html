@@ -64,6 +64,7 @@ input[type=number]{width:70px;background:var(--panel2);border:1px solid var(--li
 .banner{background:#3b1d1d;border:1px solid #7f1d1d;color:#fecaca;padding:8px 12px;border-radius:8px;margin-top:10px}
 .disc{font-size:11.5px;color:var(--muted);margin-top:14px}
 .tw{overflow-x:auto}
+.symsw{display:inline-flex;border:1px solid #334155;border-radius:7px;overflow:hidden}.symsw a{font-size:12.5px;font-weight:800;padding:3px 10px;color:#94a3b8;text-decoration:none}.symsw a.on{background:#2563eb;color:#fff}
 .warnbox{margin:6px 0 8px;padding:9px 11px;border-radius:9px;background:#3d3210;border:1px solid #a16207;color:#fde68a;font-size:13.5px}
 .warnbox.hot{background:#4a2a07;border:2px solid #f59e0b;color:#fff7ed;animation:wpulse 1.6s ease-in-out infinite}
 .warnbox.ok{background:#0f2e1c;border-color:#16a34a;color:#bbf7d0}
@@ -85,7 +86,7 @@ tr.pick td{background:#1e293b;font-weight:800;color:#fde68a}
   <span class="px" id="px">—</span>
   <span class="cd">15-min closes in <b id="cd">—</b></span>
   <span id="topSig" class="tsig">—</span>
-  <span class="right"><span><span class="dot" id="dWs"></span>live</span><a href="full.html">full radar →</a></span>
+  <span class="right"><span class="symsw"><a href="?sym=ETH" data-sym="ETH">ETH</a><a href="?sym=BTC" data-sym="BTC">BTC</a></span><span><span class="dot" id="dWs"></span>live</span><a href="full.html">full radar →</a></span>
 </div>
 <div id="banner" class="banner" hidden></div>
 
@@ -143,8 +144,21 @@ tr.pick td{background:#1e293b;font-weight:800;color:#fde68a}
 <script>
 'use strict';
 const BN = 'https://fapi.binance.com', T15 = 900000, DAY = 864e5;
+// ?sym=BTC switches the page to BTC/USDT (default ETH/USDT)
+const SYM = (() => { try { const s = (new URLSearchParams(location.search).get('sym') || 'ETH').toUpperCase(); return ['ETH', 'BTC'].includes(s) ? s : 'ETH'; } catch (e) { return 'ETH'; } })();
+const PAIR = SYM + 'USDT', PAIR_L = PAIR.toLowerCase(), BIN = SYM === 'BTC' ? 100 : 5, QS = SYM === 'ETH' ? '' : '?sym=' + SYM;
+(() => {
+  if (SYM !== 'ETH') {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) if (n.parentNode.nodeName !== 'SCRIPT' && !n.parentNode.closest('.symsw') && /ETH/.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/ETHUSDT/g, PAIR).replace(/\bETH\b/g, SYM);
+    document.title = document.title.replace(/ETH/g, SYM);
+  }
+  document.querySelectorAll('a[href="full.html"]').forEach(a => { a.href = 'full.html' + QS; });
+  const f = document.getElementById('mapsFrame'); if (f) f.src = 'full.html?only=maps' + (SYM === 'ETH' ? '' : '&sym=' + SYM);
+  document.querySelectorAll('.symsw a').forEach(a => a.classList.toggle('on', a.dataset.sym === SYM));
+})();
 const $ = id => document.getElementById(id);
-const CFG_KEY = 'eth15m.v1';
+const CFG_KEY = SYM === 'ETH' ? 'eth15m.v1' : 'p15m.' + SYM + '.v1';
 const cfg = (() => {
   const d = { snd: true, fee: 0, minPD: 3, v: 2 };
   try { const s = JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); const c = Object.assign(d, s); if ((s.v || 0) < 2) { c.fee = 0; c.v = 2; } return c; } catch (e) { return d; }   // v2: no trading cost by default
@@ -156,7 +170,7 @@ window.addEventListener('message', e => {
   if (e.data.hunt) { S.hunt = e.data.hunt; S.huntAt = Date.now(); }
   if (e.data.alert && (e.data.alert.kind === 'capUp' || e.data.alert.kind === 'capDown')) S.lastCap = { dir: e.data.alert.kind === 'capUp' ? 1 : -1, t: Date.now(), line: e.data.alert.line };
   // liquidity-hunt / my-trade alarms raised inside the maps frame
-  if (e.data.alert) { const a = e.data.alert; toast(a.dir, a.title, `${a.line}<br>${a.body}`); huntSound(a.kind); try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(a.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { } document.title = `${a.title} · ETH`; setTimeout(() => { document.title = 'ETH 15m Entry'; }, 60000); }
+  if (e.data.alert) { const a = e.data.alert; toast(a.dir, a.title, `${a.line}<br>${a.body}`); huntSound(a.kind); try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(a.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { } document.title = `${a.title} · ${SYM}`; setTimeout(() => { document.title = SYM + ' 15m Entry'; }, 60000); }
 });
 const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { } };
 const S = { k: [], oi: [], price: null, I: null, bt: null, book: null, hl: null, lastSetupT: 0, sigLog: [] };
@@ -172,9 +186,9 @@ function normCdf(x) { const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.3275911
 
 /* ================= Data ================= */
 async function loadKlines() {
-  const a = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=15m&limit=1500`);
+  const a = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=15m&limit=1500`);
   let rows = a;
-  try { const b = await getJSON(`${BN}/fapi/v1/klines?symbol=ETHUSDT&interval=15m&limit=1500&endTime=${a[0][0] - 1}`); rows = b.concat(a); } catch (e) { }
+  try { const b = await getJSON(`${BN}/fapi/v1/klines?symbol=${PAIR}&interval=15m&limit=1500&endTime=${a[0][0] - 1}`); rows = b.concat(a); } catch (e) { }
   S.k = rows.map(x => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[5], tb: +x[9] }));
   S.price = S.k[S.k.length - 1].c;
 }
@@ -182,7 +196,7 @@ async function loadOI() {
   const m = new Map(); let end = null;
   for (let pg = 0; pg < 6; pg++) {
     try {
-      const j = await getJSON(`${BN}/futures/data/openInterestHist?symbol=ETHUSDT&period=15m&limit=500${end ? '&endTime=' + end : ''}`);
+      const j = await getJSON(`${BN}/futures/data/openInterestHist?symbol=${PAIR}&period=15m&limit=500${end ? '&endTime=' + end : ''}`);
       if (!Array.isArray(j) || !j.length) break;
       for (const x of j) m.set(x.timestamp, +x.sumOpenInterest);
       end = Math.min(...j.map(x => x.timestamp)) - 1;
@@ -191,7 +205,7 @@ async function loadOI() {
   S.oi = [...m.entries()].map(([t, v]) => ({ t, v })).sort((a, b) => a.t - b.t);
 }
 async function loadDepth() {
-  try { const j = await getJSON(`${BN}/fapi/v1/depth?symbol=ETHUSDT&limit=1000`, 8000); S.book = { b: j.bids.map(([p, q]) => [+p, +p * +q]), a: j.asks.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; } catch (e) { }
+  try { const j = await getJSON(`${BN}/fapi/v1/depth?symbol=${PAIR}&limit=1000`, 8000); S.book = { b: j.bids.map(([p, q]) => [+p, +p * +q]), a: j.asks.map(([p, q]) => [+p, +p * +q]), t: Date.now() }; } catch (e) { }
 }
 function onKline(k) {   // live 15-min candle from the websocket
   const c = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, tb: +k.V };
@@ -335,7 +349,7 @@ function backtest() {
 /* ================= Liquidity magnets (estimated liquidation boxes) & walls ================= */
 function liqMagnets() {
   const k = S.k.slice(-500), p = S.price; if (k.length < 100 || S.oi.length < 50) return null;
-  const om = new Map(S.oi.map(x => [x.t, x.v])), step = 5, mult = 2.5, m = 0.005, LEV = [[5, .15], [10, .25], [25, .25], [50, .2], [100, .15]];
+  const om = new Map(S.oi.map(x => [x.t, x.v])), step = BIN, mult = 2.5, m = 0.005, LEV = [[5, .15], [10, .25], [25, .25], [50, .2], [100, .15]];
   let ents = [], prev = null, cnt = 0;
   for (let i = 1; i < k.length; i++) {
     const x = k[i], pc = prev ?? x.c, bl = Math.floor(Math.min(x.l, pc) / step), bh = Math.floor(Math.max(x.h, pc) / step);
@@ -362,12 +376,12 @@ function liqMagnets() {
 }
 function walls() {
   const p = S.price, bins = new Map();
-  const add = (arr, side) => { for (const [px, u] of arr || []) { if (Math.abs(px / p - 1) > 0.04 || Math.abs(px / p - 1) < 0.002) continue; if ((side === 'b') !== (px < p)) continue; const k = Math.floor(px / 5); const x = bins.get(k) || { k, b: 0, a: 0 }; x[side] += u; bins.set(k, x); } };
+  const add = (arr, side) => { for (const [px, u] of arr || []) { if (Math.abs(px / p - 1) > 0.04 || Math.abs(px / p - 1) < 0.002) continue; if ((side === 'b') !== (px < p)) continue; const k = Math.floor(px / BIN); const x = bins.get(k) || { k, b: 0, a: 0 }; x[side] += u; bins.set(k, x); } };
   if (S.book && Date.now() - S.book.t < 60000) { add(S.book.b, 'b'); add(S.book.a, 'a'); }
   if (S.hl && Date.now() - S.hl.t < 60000) { add(S.hl.b, 'b'); add(S.hl.a, 'a'); }
   let bb = null, ba = null;
   for (const x of bins.values()) { if (x.b && (!bb || x.b > bb.b)) bb = x; if (x.a && (!ba || x.a > ba.a)) ba = x; }
-  return { bid: bb ? { px: (bb.k + 1) * 5, v: bb.b } : null, ask: ba ? { px: ba.k * 5, v: ba.a } : null };
+  return { bid: bb ? { px: (bb.k + 1) * BIN, v: bb.b } : null, ask: ba ? { px: ba.k * BIN, v: ba.a } : null };
 }
 
 /* ================= Decision ================= */
@@ -385,7 +399,7 @@ function checklist(i) {
   const pb = (x.c - I.bbL[i]) / ((I.bbU[i] - I.bbL[i]) || 1);
   add('Bollinger %B', pb < 0.1 ? 1 : pb > 0.9 ? -1 : 0, `${(pb * 100).toFixed(0)}%${pb < 0.1 ? ' at lower band' : pb > 0.9 ? ' at upper band' : ''}`);
   add('VWAP 24 h', p > I.vwap[i] ? 1 : -1, `${fmt(I.vwap[i])} · ${pct((p / I.vwap[i] - 1) * 100)}`);
-  add('Taker flow 1 h (CVD)', I.cvd4[i] > 0 ? 1 : -1, `${I.cvd4[i] >= 0 ? '+' : ''}${(I.cvd4[i] / 1000).toFixed(1)}K ETH`);
+  add('Taker flow 1 h (CVD)', I.cvd4[i] > 0 ? 1 : -1, `${I.cvd4[i] >= 0 ? '+' : ''}${(I.cvd4[i] / 1000).toFixed(SYM === 'BTC' ? 2 : 1)}K ${SYM}`);
   if (S.oi.length > 8) { const a = S.oi[S.oi.length - 1].v, b = S.oi[S.oi.length - 5].v, ch = (a / b - 1) * 100, pr = (x.c / k[i - 4].c - 1) * 100; add('Open interest 1 h', ch > 0.3 && pr > 0 ? 1 : ch > 0.3 && pr < 0 ? -1 : 0, `${pct(ch)} with price ${pct(pr)}`); }
   return out;
 }
@@ -614,9 +628,9 @@ function drawChart(D) {
       tags.push({ v, bg, fg: '#fff', name: l, bold: true });
     }
   }
-  tags.push({ v: S.price, bg: '#f1f5f9', fg: '#0b1020', name: 'ETH', bold: true, now: true });
+  tags.push({ v: S.price, bg: '#f1f5f9', fg: '#0b1020', name: SYM, bold: true, now: true });
   // right price axis (ETH/USDT): round-number ticks, hidden where a tag sits
-  const step = [1, 2, 5, 10, 20, 25, 50, 100].find(st => (hi - lo) / st <= 8) || 100;
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find(st => (hi - lo) / st <= 8) || 1000;
   ctx.font = '10.5px system-ui,sans-serif';
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const y = Y(v); if (y < 10 || y > pH - 4 || tags.some(t => Math.abs(Y(t.v) - y) < 11)) continue;
@@ -634,7 +648,7 @@ function drawChart(D) {
     if (!t.now) { ctx.textAlign = 'right'; ctx.fillStyle = t.bold ? t.bg === '#334155' ? '#e5e9f2' : t.bg === '#7f1d1d' ? '#f87171' : '#4ade80' : '#94a3b8'; ctx.fillText(t.name, W - padR - 4, y + 4); }
   }
   ctx.textAlign = 'left';
-  ctx.font = 'bold 11px system-ui,sans-serif'; ctx.fillStyle = '#e5e9f2'; ctx.textAlign = 'right'; ctx.fillText('ETH/USDT · 15m', W - padR - 4, 14); ctx.textAlign = 'left';
+  ctx.font = 'bold 11px system-ui,sans-serif'; ctx.fillStyle = '#e5e9f2'; ctx.textAlign = 'right'; ctx.fillText(SYM + '/USDT · 15m', W - padR - 4, 14); ctx.textAlign = 'left';
   ctx.font = '10px system-ui,sans-serif'; ctx.fillStyle = '#94a3b8'; ctx.fillText('EMA21', 6, 14); ctx.fillStyle = '#fbbf24'; ctx.fillRect(40, 9, 12, 2); ctx.fillStyle = '#94a3b8'; ctx.fillText('EMA50', 58, 14); ctx.fillStyle = '#38bdf8'; ctx.fillRect(92, 9, 12, 2); ctx.fillStyle = '#94a3b8'; ctx.fillText('VWAP', 110, 14); ctx.fillStyle = '#c084fc'; ctx.fillRect(138, 9, 12, 2);
   // MACD pane
   let mx = 1e-9; for (let i = s; i < n; i++) mx = Math.max(mx, Math.abs(I.hist[i]), Math.abs(I.macd[i]), Math.abs(I.sig[i]));
@@ -696,7 +710,7 @@ function alertSetup(D, e, sl, tp) {
   toast(D.dir, `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} SETUP${D.warn && D.warn.hunting ? ' · WAIT' : ''}`, `${names}<br>entry ${fmt(e)} · stop ${fmt(sl)} · TP1 ${fmt(tp)}${w}`);
   beep(D.dir > 0);
   try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(D.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { }
-  document.title = `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ETH ${fmt(e, 0)}`; setTimeout(() => { document.title = 'ETH 15m Entry'; }, 60000);
+  document.title = `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ${SYM} ${fmt(e, 0)}`; setTimeout(() => { document.title = SYM + ' 15m Entry'; }, 60000);
 }
 ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch (e) { } }, { passive: true }));
 
@@ -711,8 +725,8 @@ async function init() {
   try { await Promise.all([loadKlines(), loadOI()]); }
   catch (e) { $('banner').hidden = false; $('banner').textContent = 'Could not load Binance data: ' + e.message; return; }
   onNewCandle(); render();
-  makeWS(['wss://fstream.binance.com/market/stream?streams=ethusdt@kline_15m', 'wss://fstream.binance.com/stream?streams=ethusdt@kline_15m'], null, m => { if (m.data && m.data.e === 'kline') onKline(m.data.k); }, 'dWs');
-  makeWS(['wss://api.hyperliquid.xyz/ws'], ws => { ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin: 'ETH', nSigFigs: 3 } })); setInterval(() => { try { ws.send('{"method":"ping"}'); } catch (e) { } }, 30000); },
+  makeWS([`wss://fstream.binance.com/market/stream?streams=${PAIR_L}@kline_15m`, `wss://fstream.binance.com/stream?streams=${PAIR_L}@kline_15m`], null, m => { if (m.data && m.data.e === 'kline') onKline(m.data.k); }, 'dWs');
+  makeWS(['wss://api.hyperliquid.xyz/ws'], ws => { ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin: SYM, nSigFigs: SYM === 'BTC' ? 4 : 3 } })); setInterval(() => { try { ws.send('{"method":"ping"}'); } catch (e) { } }, 30000); },
     m => { if (m.channel === 'l2Book' && m.data) { const [b, a] = m.data.levels; S.hl = { b: b.map(x => [+x.px, +x.px * +x.sz]), a: a.map(x => [+x.px, +x.px * +x.sz]), t: Date.now() }; } });
   loadDepth(); setInterval(loadDepth, 15000);
   setInterval(loadOI, 15 * 60000);
