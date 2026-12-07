@@ -64,6 +64,10 @@ input[type=number]{width:70px;background:var(--panel2);border:1px solid var(--li
 .banner{background:#3b1d1d;border:1px solid #7f1d1d;color:#fecaca;padding:8px 12px;border-radius:8px;margin-top:10px}
 .disc{font-size:11.5px;color:var(--muted);margin-top:14px}
 .tw{overflow-x:auto}
+.warnbox{margin:6px 0 8px;padding:9px 11px;border-radius:9px;background:#3d3210;border:1px solid #a16207;color:#fde68a;font-size:13.5px}
+.warnbox.hot{background:#4a2a07;border:2px solid #f59e0b;color:#fff7ed;animation:wpulse 1.6s ease-in-out infinite}
+.warnbox.ok{background:#0f2e1c;border-color:#16a34a;color:#bbf7d0}
+@keyframes wpulse{50%{box-shadow:0 0 16px rgba(245,158,11,.55)}}
 .maps{padding:10px 6px}.maps h2{padding:0 8px}
 #mapsFrame{width:100%;height:1500px;border:0;display:block;background:var(--bg);border-radius:8px}
 .tsig{font-size:13px;font-weight:800;padding:3px 10px;border-radius:999px;background:#1f2937;color:#94a3b8;font-variant-numeric:tabular-nums}
@@ -149,6 +153,8 @@ const cfg = (() => {
 window.addEventListener('message', e => {
   if (!e.data || e.data.src !== 'ethmaps') return;
   if (e.data.h > 200) { const f = $('mapsFrame'); if (f && Math.abs(f.offsetHeight - e.data.h) > 4) f.style.height = e.data.h + 'px'; }
+  if (e.data.hunt) { S.hunt = e.data.hunt; S.huntAt = Date.now(); }
+  if (e.data.alert && (e.data.alert.kind === 'capUp' || e.data.alert.kind === 'capDown')) S.lastCap = { dir: e.data.alert.kind === 'capUp' ? 1 : -1, t: Date.now(), line: e.data.alert.line };
   // liquidity-hunt / my-trade alarms raised inside the maps frame
   if (e.data.alert) { const a = e.data.alert; toast(a.dir, a.title, `${a.line}<br>${a.body}`); huntSound(a.kind); try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(a.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { } document.title = `${a.title} · ETH`; setTimeout(() => { document.title = 'ETH 15m Entry'; }, 60000); }
 });
@@ -437,6 +443,17 @@ function trainProb() {
   const pick = ok.filter(g => g.val.avg > 0).sort((x, y) => y.val.tot - x.val.tot)[0] || ok.sort((x, y) => y.val.avg - x.val.avg)[0] || grid[0];
   S.pm = { sc, wL, wS, th: pick.th, pick, grid, n, days: n / 96, edge: pick.val.avg > 0 && pick.test.avg > 0 };
 }
+// Is the signal's stop sitting inside the opposite-side liquidity that the market may hunt first?
+// (short → shorts liquidity above; long → longs liquidity below). Uses the hunt state sent by the maps frame.
+function stopCheck(dir, entry, sl, atr) {
+  if (!S.hunt || Date.now() - (S.huntAt || 0) > 15000) return null;
+  const m = S.hunt.find(x => x && x.dir === -dir);
+  if (!m || m.state === 'FAR') return null;
+  const inPath = dir < 0 ? sl <= m.hi + 0.1 * atr : sl >= m.lo - 0.1 * atr;
+  if (!inPath) return null;
+  const saferStop = dir < 0 ? m.hi + 0.3 * atr : m.lo - 0.3 * atr;
+  return { m, hunting: m.state === 'HUNTING', saferStop, rr: TP_ATR * atr / Math.abs(saferStop - entry) };
+}
 function probNow(i) { const m = S.pm; if (!m) return null; const z = zs(featAt(S.I, S.k, i, new Map(S.oi.map(x => [x.t, x.v]))), m.sc); return { pL: predLR(m.wL, z), pS: predLR(m.wS, z) }; }
 function renderPM() {
   const m = S.pm; if (!m) return;
@@ -480,9 +497,15 @@ function render() {
     if (D.wl) { const w = D.dir > 0 ? D.wl.ask : D.wl.bid; if (w) cands.push({ px: w.px, nm: `wall ${usd(w.v)}` }); }
     const t2 = cands.filter(c => D.dir * (c.px - tp1) > 0 && Math.abs(c.px - e) <= 4 * D.a).sort((x, y) => Math.abs(x.px - e) - Math.abs(y.px - e))[0];
     const pp = D.dir > 0 ? D.P.pL : D.P.pS, tt = S.pm.pick.test;
+    const sc = stopCheck(D.dir, e, sl, D.a); D.warn = sc;
+    const cap = S.lastCap && S.lastCap.dir === -D.dir && Date.now() - S.lastCap.t < 30 * 60000 ? S.lastCap : null;
     el.className = 'decision ' + (D.dir > 0 ? 'long' : 'short');
-    $('dBig').textContent = `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ${Math.round(pp * 100)}%`;
-    $('dBody').innerHTML =
+    $('dBig').textContent = `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ${Math.round(pp * 100)}%${sc && sc.hunting ? ' · WAIT FOR THE HUNT' : ''}`;
+    const side = D.dir < 0 ? 'shorts' : 'longs', way = D.dir < 0 ? 'up' : 'down';
+    const warnHtml = sc ? `<div class="warnbox ${sc.hunting ? 'hot' : ''}">⚠ <b>Stop $${fmt(sl)} is inside the ${side} liquidity ${sc.hunting ? 'being hunted' : 'nearby'}</b> ($${fmt(sc.m.lo, 0)}–${fmt(sc.m.hi, 0)}, ${usd(sc.m.usd)}, ${sc.m.mix} · touch in 15 min ${Math.round(sc.m.p15 * 100)}% · flow ${sc.m.aligned}/4 ${way}). ` +
+      `Price may sweep it first. ${sc.hunting ? 'Wait for the ✔ capture alarm and re-check this card, or' : 'Consider'} a stop beyond the band ≈ <b>$${fmt(sc.saferStop)}</b> (target/stop then ${sc.rr.toFixed(1)}:1).</div>`
+      : cap ? `<div class="warnbox ok">✔ ${side.charAt(0).toUpperCase() + side.slice(1)} liquidity already captured ${Math.round((Date.now() - cap.t) / 60000)} min ago (${cap.line}) — the sweep ${way} has happened.</div>` : '';
+    $('dBody').innerHTML = warnHtml +
       `<div class="lv"><div><div class="t">Entry (close)</div><div class="v">${fmt(e)}</div></div><div><div class="t">Stop · 1 ATR</div><div class="v neg">${fmt(sl)}</div></div>` +
       `<div><div class="t">Target 1 · 1.5 ATR</div><div class="v pos">${fmt(tp1)}</div></div><div><div class="t">Target 2</div><div class="v pos">${t2 ? fmt(t2.px) : '—'}</div><div class="t">${t2 ? t2.nm : 'none in reach'}</div></div></div>` +
       `<div>Chance the target comes before the stop within 1 h: <b>${Math.round(pp * 100)}%</b> (threshold ${Math.round(D.th * 100)}%; at this threshold the recent test won ${tt.win == null ? '—' : Math.round(tt.win * 100) + '%'}, avg ${tt.avg >= 0 ? '+' : ''}${tt.avg == null ? '—' : tt.avg.toFixed(2)} R) · ${agree}/${D.ck.length} indicators agree${D.use.length ? ' · strategies: <b>' + D.use.map(u => u.s.name).join(', ') + '</b>' : ''} · hold max 1 h</div>` +
@@ -506,7 +529,7 @@ function render() {
   }
   const ts = $('topSig');
   ts.className = 'tsig ' + (D.dir > 0 ? 'long' : D.dir < 0 ? 'short' : '');
-  ts.textContent = D.dir ? `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} ${Math.round((D.dir > 0 ? D.P.pL : D.P.pS) * 100)}%` : D.P ? `WAIT · L ${Math.round(D.P.pL * 100)}% / S ${Math.round(D.P.pS * 100)}% · need ${Math.round(D.th * 100)}%` : 'WAIT';
+  ts.textContent = D.dir ? `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} ${Math.round((D.dir > 0 ? D.P.pL : D.P.pS) * 100)}%${D.warn && D.warn.hunting ? ' ⚠ wait hunt' : D.warn ? ' ⚠' : ''}` : D.P ? `WAIT · L ${Math.round(D.P.pL * 100)}% / S ${Math.round(D.P.pS * 100)}% · need ${Math.round(D.th * 100)}%` : 'WAIT';
   const pos = clip((D.score / D.ck.length + 1) / 2, 0, 1);
   $('dBody').insertAdjacentHTML('beforeend', `<div class="meter"><span class="neg">bear</span><div class="bar"><i style="left:calc(${(pos * 100).toFixed(1)}% - 2px)"></i></div><span class="pos">bull</span><b>${D.score > 0 ? '+' : ''}${D.score}/${D.ck.length}</b></div>`);
   // checklist
@@ -669,7 +692,8 @@ function toast(dir, title, body) {
 function alertSetup(D, e, sl, tp) {
   S.sigLog.push({ t: S.k[D.i] ? S.k[D.i].t : 0, dir: D.dir });
   const names = (D.P ? `chance ${Math.round((D.dir > 0 ? D.P.pL : D.P.pS) * 100)}% (threshold ${Math.round(D.th * 100)}%)` : '') + (D.use.length ? ' · ' + D.use.map(u => u.s.name).join(' + ') : '');
-  toast(D.dir, `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} SETUP`, `${names}<br>entry ${fmt(e)} · stop ${fmt(sl)} · TP1 ${fmt(tp)}`);
+  const w = D.warn ? `<br>⚠ stop inside ${D.dir < 0 ? 'shorts' : 'longs'} liquidity $${fmt(D.warn.m.lo, 0)}–${fmt(D.warn.m.hi, 0)}${D.warn.hunting ? ' being hunted — wait for capture' : ''}` : '';
+  toast(D.dir, `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} SETUP${D.warn && D.warn.hunting ? ' · WAIT' : ''}`, `${names}<br>entry ${fmt(e)} · stop ${fmt(sl)} · TP1 ${fmt(tp)}${w}`);
   beep(D.dir > 0);
   try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(D.dir > 0 ? [90, 60, 90, 60, 90] : [260, 120, 260]); } catch (er) { }
   document.title = `${D.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ETH ${fmt(e, 0)}`; setTimeout(() => { document.title = 'ETH 15m Entry'; }, 60000);

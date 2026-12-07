@@ -2732,7 +2732,7 @@ function renderSignal() {
     card.className = 'sig-main ' + (best.dir > 0 ? 'up' : 'down');
     card.innerHTML = `<div class="big">${best.dir > 0 ? '▲ LONG' : '▼ SHORT'} · ${Math.round(best.p * 100)}%</div>` +
       `<div class="lv">entry ≈ <b>$${fmtPx(p)}</b> · target <b>$${fmtPx(tp)}</b> (${fmtPct((tp / p - 1) * 100)}) · stop <b>$${fmtPx(sl)}</b> (${fmtPct((sl / p - 1) * 100)}) · window 30 min · ${best.src === 'closed' ? 'from the last closed 15-min candle' : 'preview from the forming candle (' + Math.round(elapsed * 100) + '% printed)'}</div>` +
-      `<div class="why">Why: ${reasons.map(esc).join(' · ')}</div><div class="hon">${honest(best.dir)}</div>`;
+      `<div class="why">Why: ${reasons.map(esc).join(' · ')}</div>` + stopWarnHtml(best.dir, p, sl, a) + `<div class="hon">${honest(best.dir)}</div>`;
     const key = best.r.t + ':' + best.dir;
     if (S.lastSigKey !== key) {
       S.lastSigKey = key;
@@ -3051,6 +3051,17 @@ function renderHunt() {
   renderMyTrade();
 }
 
+// Warn when a signal's stop sits inside the opposite-side liquidity that the market may hunt first.
+function stopWarnHtml(dir, entry, sl, atr) {
+  const H = S.huntNow; if (!H) return '';
+  const m = H.find(x => x && x.dir === -dir);
+  if (!m || m.state === 'FAR') return '';
+  if (!(dir < 0 ? sl <= m.hi + 0.1 * atr : sl >= m.lo - 0.1 * atr)) return '';
+  const safer = dir < 0 ? m.hi + 0.3 * atr : m.lo - 0.3 * atr, hot = m.state === 'HUNTING';
+  return `<div class="why" style="margin-top:6px;padding:7px 9px;border-radius:8px;background:${hot ? '#4a2a07' : '#3d3210'};border:1px solid #f59e0b;color:#fde68a">⚠ <b>Stop $${fmtPx(sl)} is inside the ${dir < 0 ? 'shorts' : 'longs'} liquidity ${hot ? 'being hunted' : 'nearby'}</b> ($${fmtPx(m.lo, 0)}–${fmtPx(m.hi, 0)}, ${fmtUsd(m.usd)}, ${levMix(m.lev)} · touch in 15 min ${fmtProb(m.p15)} · flow ${m.aligned}/4 ${dir < 0 ? 'up' : 'down'}). ` +
+    `${hot ? 'Wait for the ✔ capture alarm, or' : 'Consider'} a stop beyond the band ≈ <b>$${fmtPx(safer)}</b>.</div>`;
+}
+
 /* ================= My trade: entry / target / stop with progress alarms ================= */
 S.my = (() => { try { return JSON.parse(localStorage.getItem('ethRadar.myTrade') || 'null'); } catch (e) { return null; } })();
 function saveMy() { try { localStorage.setItem('ethRadar.myTrade', JSON.stringify(S.my)); } catch (e) { } }
@@ -3324,7 +3335,8 @@ async function init() {
     setInterval(() => {
       try {
         let h = 0; document.querySelectorAll('.keep').forEach(el => { h = Math.max(h, el.getBoundingClientRect().bottom + window.scrollY); });
-        parent.postMessage({ src: 'ethmaps', h: Math.ceil(h + 8) }, '*');
+        const hunt = (S.huntNow || []).map(m => m && { dir: m.dir, lo: m.lo, hi: m.hi, edge: m.edge, usd: m.usd, mix: levMix(m.lev), state: m.state, p15: m.p15, p30: m.p30, aligned: m.aligned });
+        parent.postMessage({ src: 'ethmaps', h: Math.ceil(h + 8), hunt }, '*');
       } catch (e) { }
     }, 1000);
   }
